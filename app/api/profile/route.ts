@@ -3,7 +3,7 @@ import { t, exec } from "@/lib/server/supabaseAdmin";
 
 export const dynamic = "force-dynamic";
 
-const ALLOWED = new Set(["name", "units", "theme", "weight_kg", "goal", "days_per_week", "equipment"]);
+const ALLOWED = new Set(["name", "units", "theme", "weight_kg", "height_cm", "goal", "days_per_week", "equipment", "experience"]);
 
 export const PUT = withUser(async ({ req, user }) => {
   const payload = await req.json();

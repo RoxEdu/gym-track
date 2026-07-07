@@ -9,6 +9,24 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { LogOut, Plus, RefreshCw, Check } from "lucide-react";
 
+// Body measurement fields shown in the log form. Weight/body-fat first, then
+// circumferences head-to-toe. All circumferences are centimetres; weight is kg.
+const MEASUREMENTS = [
+  { key: "weight_kg", label: "Weight", unit: "kg" },
+  { key: "body_fat_pct", label: "Body fat", unit: "%" },
+  { key: "neck_cm", label: "Neck", unit: "cm" },
+  { key: "shoulders_cm", label: "Shoulders", unit: "cm" },
+  { key: "chest_cm", label: "Chest", unit: "cm" },
+  { key: "waist_cm", label: "Waist", unit: "cm" },
+  { key: "belly_cm", label: "Belly", unit: "cm" },
+  { key: "hips_cm", label: "Hips", unit: "cm" },
+  { key: "bicep_cm", label: "Bicep", unit: "cm" },
+  { key: "forearm_cm", label: "Forearm", unit: "cm" },
+  { key: "wrist_cm", label: "Wrist", unit: "cm" },
+  { key: "thigh_cm", label: "Thigh", unit: "cm" },
+  { key: "calf_cm", label: "Calf", unit: "cm" },
+];
+
 function OptionRow({ label, value, options, onChange }: any) {
   return (
     <div>
@@ -26,8 +44,11 @@ function SettingsInner() {
   const { user, logout, refresh } = useAuth();
   const [splits, setSplits] = useState<any[]>([]);
   const [body, setBody] = useState<any[]>([]);
-  const [weight, setWeight] = useState("");
-  const [bf, setBf] = useState("");
+  const [measure, setMeasure] = useState<any>({});
+  const [savingBody, setSavingBody] = useState(false);
+  const [height, setHeight] = useState("");
+  const [savingHeight, setSavingHeight] = useState(false);
+  const [heightSaved, setHeightSaved] = useState(false);
   const [redistributing, setRedistributing] = useState(false);
   const [redistributeMsg, setRedistributeMsg] = useState<any>(null);
   const [saving, setSaving] = useState(false);
@@ -57,6 +78,10 @@ function SettingsInner() {
   useEffect(() => { load(); }, []);
 
   useEffect(() => {
+    if (user?.height_cm != null) setHeight(String(user.height_cm));
+  }, [user?.height_cm]);
+
+  useEffect(() => {
     setProfile({
       goal: user?.goal || "hypertrophy",
       experience: user?.experience || "intermediate",
@@ -81,9 +106,31 @@ function SettingsInner() {
   };
 
   const saveBody = async () => {
-    if (!weight && !bf) return;
-    await api.post("/body", { weight_kg: weight ? parseFloat(weight) : null, body_fat_pct: bf ? parseFloat(bf) : null });
-    setWeight(""); setBf(""); load(); refresh();
+    const payload: any = {};
+    for (const m of MEASUREMENTS) {
+      const raw = measure[m.key];
+      if (raw !== undefined && raw !== "" && !isNaN(parseFloat(raw))) payload[m.key] = parseFloat(raw);
+    }
+    if (Object.keys(payload).length === 0) return;
+    setSavingBody(true);
+    try {
+      await api.post("/body", payload);
+      setMeasure({});
+      await load();
+      refresh();
+    } finally { setSavingBody(false); }
+  };
+
+  const saveHeight = async () => {
+    const h = parseFloat(height);
+    if (isNaN(h)) return;
+    setSavingHeight(true);
+    try {
+      await api.put("/profile", { height_cm: h });
+      await refresh();
+      setHeightSaved(true);
+      setTimeout(() => setHeightSaved(false), 2000);
+    } finally { setSavingHeight(false); }
   };
 
   const redistribute = async () => {
@@ -135,18 +182,47 @@ function SettingsInner() {
       </div>
 
       <div className="bg-card border border-border rounded-xl p-4">
-        <div className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground mb-2">Log body measurement</div>
-        <div className="flex gap-2">
-          <Input placeholder="Weight (kg)" type="number" value={weight} onChange={(e: any) => setWeight(e.target.value)} className="bg-secondary border-border" data-testid="body-weight-input" />
-          <Input placeholder="Body fat %" type="number" value={bf} onChange={(e: any) => setBf(e.target.value)} className="bg-secondary border-border" data-testid="body-bf-input" />
-          <Button onClick={saveBody} className="bg-primary text-primary-foreground" data-testid="body-save-btn"><Plus size={16} /></Button>
+        <div className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground mb-1">Height (set once)</div>
+        <div className="flex gap-2 items-center">
+          <Input placeholder="Height (cm)" type="number" inputMode="decimal" value={height} onChange={(e: any) => setHeight(e.target.value)} className="bg-secondary border-border" data-testid="body-height-input" />
+          <Button onClick={saveHeight} disabled={savingHeight} variant="outline" className="font-mono whitespace-nowrap px-4" data-testid="body-height-save-btn">
+            {heightSaved ? <Check size={16} /> : savingHeight ? "…" : "Save"}
+          </Button>
         </div>
+      </div>
+
+      <div className="bg-card border border-border rounded-xl p-4">
+        <div className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground mb-3">Log body measurements</div>
+        <div className="grid grid-cols-2 gap-2">
+          {MEASUREMENTS.map((m) => (
+            <div key={m.key}>
+              <label className="text-[9px] font-mono uppercase tracking-widest text-muted-foreground">{m.label} ({m.unit})</label>
+              <Input
+                placeholder={m.unit}
+                type="number"
+                inputMode="decimal"
+                value={measure[m.key] ?? ""}
+                onChange={(e: any) => setMeasure((prev: any) => ({ ...prev, [m.key]: e.target.value }))}
+                className="bg-secondary border-border mt-0.5"
+                data-testid={`body-input-${m.key}`}
+              />
+            </div>
+          ))}
+        </div>
+        <Button onClick={saveBody} disabled={savingBody} className="w-full mt-3 bg-primary text-primary-foreground font-mono uppercase tracking-wider" data-testid="body-save-btn">
+          <Plus size={16} className="mr-1.5" />{savingBody ? "Saving…" : "Log measurements"}
+        </Button>
         {body.length > 0 && (
-          <div className="mt-3 space-y-1 max-h-40 overflow-y-auto">
-            {body.slice(0, 8).map((b) => (
-              <div key={b.id} className="flex justify-between text-[11px] font-mono text-muted-foreground">
-                <span>{new Date(b.recorded_at).toLocaleDateString()}</span>
-                <span>{b.weight_kg ? `${b.weight_kg}kg` : ""} {b.body_fat_pct ? `${b.body_fat_pct}%` : ""}</span>
+          <div className="mt-4 space-y-1.5 max-h-52 overflow-y-auto">
+            {body.slice(0, 10).map((b) => (
+              <div key={b.id} className="text-[11px] font-mono text-muted-foreground border-t border-border/60 pt-1.5">
+                <div className="text-foreground/70">{new Date(b.recorded_at).toLocaleDateString()}</div>
+                <div className="flex flex-wrap gap-x-3 gap-y-0.5">
+                  {MEASUREMENTS.filter((m) => b[m.key] != null).map((m) => (
+                    <span key={m.key}>{m.label} {b[m.key]}{m.unit === "%" ? "%" : m.unit}</span>
+                  ))}
+                  {b.arm_cm != null && <span>Arm {b.arm_cm}cm</span>}
+                </div>
               </div>
             ))}
           </div>

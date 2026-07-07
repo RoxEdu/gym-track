@@ -7,7 +7,7 @@ import ProtectedRoute from "@/components/ProtectedRoute";
 import { Button } from "@/components/ui/button";
 import NumPad from "@/components/NumPad";
 import RestTimer from "@/components/RestTimer";
-import { Check, ChevronLeft, Trash2, Youtube, Sparkles, Zap, AlertTriangle, MoreVertical, Plus, X } from "lucide-react";
+import { Check, ChevronLeft, Trash2, Youtube, Sparkles, Zap, AlertTriangle, MoreVertical, Plus, X, Repeat, Loader2 } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 
 const SET_TYPE_META: any = {
@@ -33,6 +33,7 @@ function ActiveWorkoutInner() {
   const [pendingType, setPendingType] = useState<any>({});
   const [showFinishConfirm, setShowFinishConfirm] = useState(false);
   const [showAddExercise, setShowAddExercise] = useState(false);
+  const [swapping, setSwapping] = useState<any>(null);
 
   const load = useCallback(async () => {
     const [r1, r2] = await Promise.all([
@@ -96,6 +97,15 @@ function ActiveWorkoutInner() {
     setShowAddExercise(false);
   };
 
+  const swapExercise = async (we: any, exercise_id: string) => {
+    const r = await api.post(`/workouts/${workoutId}/exercises/${we.id}/swap`, { exercise_id });
+    const updated = r.data.workout_exercise;
+    setWorkout((w: any) => ({ ...w, exercises: w.exercises.map((e: any) => (e.id === we.id ? updated : e)) }));
+    setSwapping(null);
+    // Refresh recommendations/readiness so they reflect the new exercise.
+    load();
+  };
+
   const finish = async () => {
     await api.post(`/workouts/${workoutId}/complete`);
     router.push("/today");
@@ -135,6 +145,7 @@ function ActiveWorkoutInner() {
                 </div>
                 <div className="flex items-center gap-1">
                   <Button variant="ghost" size="icon" onClick={() => setShowVideo(we.exercise_id)} data-testid={`video-btn-${we.id}`}><Youtube size={18} /></Button>
+                  <Button variant="ghost" size="icon" onClick={() => setSwapping(we)} className="text-muted-foreground hover:text-primary" title="Swap for a similar exercise" data-testid={`swap-exercise-${we.id}`}><Repeat size={16} /></Button>
                   <Button variant="ghost" size="icon" onClick={() => removeExercise(we.id)} className="text-muted-foreground hover:text-destructive" data-testid={`remove-exercise-${we.id}`}><X size={16} /></Button>
                 </div>
               </div>
@@ -212,6 +223,7 @@ function ActiveWorkoutInner() {
 
       {showVideo && <VideoModal exerciseId={showVideo} onClose={() => setShowVideo(null)} />}
       {showAddExercise && <ExercisePicker onSelect={addExercise} onClose={() => setShowAddExercise(false)} />}
+      {swapping && <SwapModal workoutId={workoutId} we={swapping} onSwap={(exId: string) => swapExercise(swapping, exId)} onClose={() => setSwapping(null)} />}
 
       {showFinishConfirm && (
         <div className="fixed inset-0 z-50 bg-background/80 backdrop-blur-sm flex items-end justify-center p-4" data-testid="finish-confirm-overlay">
@@ -331,6 +343,71 @@ function ExercisePicker({ onSelect, onClose }: any) {
             </button>
           ))}
         </div>
+      </div>
+    </div>
+  );
+}
+
+// Fetches 2-3 equivalent exercises for the current slot and lets the athlete
+// pick one to swap in. The chosen exercise replaces the current one in place.
+function SwapModal({ workoutId, we, onSwap, onClose }: any) {
+  const [options, setOptions] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [applying, setApplying] = useState<string | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    api.get(`/workouts/${workoutId}/exercises/${we.id}/swap`)
+      .then((r) => { if (alive) setOptions(r.data.options || []); })
+      .catch(() => { if (alive) setOptions([]); })
+      .finally(() => { if (alive) setLoading(false); });
+    return () => { alive = false; };
+  }, [workoutId, we.id]);
+
+  const pick = async (exId: string) => {
+    setApplying(exId);
+    try {
+      await onSwap(exId);
+    } catch {
+      setApplying(null);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-background/90 backdrop-blur-sm flex items-end justify-center p-4" onClick={onClose} data-testid="swap-modal">
+      <div className="bg-card border border-border rounded-2xl w-full max-w-md p-5 space-y-4" onClick={(e) => e.stopPropagation()}>
+        <div>
+          <div className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Swap exercise</div>
+          <h2 className="font-display text-xl font-bold mt-0.5">{we.exercise_name}</h2>
+          <p className="text-xs text-muted-foreground mt-1">Pick an equivalent that hits the same muscles.</p>
+        </div>
+
+        {loading && (
+          <div className="flex items-center gap-2 text-sm font-mono text-muted-foreground py-4"><Loader2 size={14} className="animate-spin" /> finding alternatives…</div>
+        )}
+        {!loading && options.length === 0 && (
+          <div className="text-sm text-muted-foreground font-mono py-4 text-center">No similar exercises found in your library.</div>
+        )}
+
+        <div className="space-y-2">
+          {options.map((o) => (
+            <button
+              key={o.id}
+              onClick={() => pick(o.id)}
+              disabled={!!applying}
+              className="w-full text-left p-3 border border-border rounded-xl hover:border-primary/60 hover:bg-primary/5 transition-colors flex items-center justify-between gap-2 disabled:opacity-50"
+              data-testid={`swap-option-${o.id}`}
+            >
+              <div>
+                <div className="font-display text-sm font-semibold">{o.name}</div>
+                <div className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground mt-0.5">{o.equipment} · {o.movement}</div>
+              </div>
+              {applying === o.id ? <Loader2 size={16} className="animate-spin text-primary" /> : <Repeat size={16} className="text-muted-foreground" />}
+            </button>
+          ))}
+        </div>
+
+        <Button variant="outline" className="w-full" onClick={onClose} data-testid="swap-cancel">Cancel</Button>
       </div>
     </div>
   );
