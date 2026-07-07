@@ -1,4 +1,4 @@
-import { withUser } from "@/lib/server/http";
+import { withUser, invalidateUserCache } from "@/lib/server/http";
 import { t, exec } from "@/lib/server/supabaseAdmin";
 import { DEFAULT_LANDMARKS } from "@/lib/server/seeds";
 
@@ -9,6 +9,7 @@ export const PUT = withUser(async ({ req, user }) => {
   const uid = user.id;
   const update = { ...payload, onboarded: true };
   const result = await exec<any[]>(t("profiles").update(update).eq("id", uid).select("*"));
+  invalidateUserCache(uid);
   const updated = result && result.length ? result[0] : { ...user, ...update };
   updated.user_id = updated.id;
 

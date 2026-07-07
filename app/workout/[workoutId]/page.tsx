@@ -61,13 +61,13 @@ function ActiveWorkoutInner() {
     return r ? { weight: r.weight, reps: r.reps, rir: r.rir } : { weight: 0, reps: we.rep_range[0], rir: 2 };
   };
 
-  const logSet = async (we: any, setIndex: number, weight: number, reps: number, rir = 0, set_type = "normal", seconds: any = null) => {
+  const logSet = async (we: any, setIndex: number, weight: number, reps: number, rir = 0, set_type = "normal", seconds: any = null, sloppy_reps = 0) => {
     const r = await logSetWithQueue({
       workout_id: workout.id,
       workout_exercise_id: we.id,
       exercise_id: we.exercise_id,
       set_index: setIndex,
-      weight, reps, rir, set_type, seconds, completed: true,
+      weight, reps, rir, sloppy_reps, set_type, seconds, completed: true,
     });
     setSets((s) => [...s, r.data]);
     if (set_type !== "warmup") setShowRest(we.rest_seconds || 120);
@@ -190,7 +190,7 @@ function ActiveWorkoutInner() {
 
       {editing && (
         <NumPad
-          label={editing.field}
+          label={editing.field === "sloppy_reps" ? "sloppy reps" : editing.field}
           value={editing.value}
           onChange={(v: string) => setEditing({ ...editing, value: v })}
           onClose={() => setEditing(null)}
@@ -202,8 +202,8 @@ function ActiveWorkoutInner() {
               await updateSetField(s, field, val);
             } else {
               const sug = buildSuggestion(we);
-              const data: any = { weight: sug.weight, reps: sug.reps, rir: sug.rir || 2, [field]: val };
-              await logSet(we, setIndex, data.weight, data.reps, data.rir, set_type || "normal");
+              const data: any = { weight: sug.weight, reps: sug.reps, rir: sug.rir || 2, sloppy_reps: 0, [field]: val };
+              await logSet(we, setIndex, data.weight, data.reps, data.rir, set_type || "normal", null, data.sloppy_reps);
             }
             setEditing(null);
           }}
@@ -236,7 +236,7 @@ function SetRow({ setIndex, set, suggested, setType, onChangeType, onEdit, onLog
   const meta = SET_TYPE_META[setType] || SET_TYPE_META.normal;
   const dim = setType === "warmup";
   return (
-    <div className={`grid grid-cols-[20px,28px,1fr,1fr,1fr,40px] gap-1.5 items-center py-2 px-2 rounded-md border ${meta.ring} ${isLogged ? "bg-primary/5" : "bg-secondary/30"} ${dim ? "opacity-60" : ""}`} data-testid={`set-row-${setIndex}`}>
+    <div className={`grid grid-cols-[18px,22px,1fr,1fr,1fr,1fr,34px] gap-1 items-center py-2 px-2 rounded-md border ${meta.ring} ${isLogged ? "bg-primary/5" : "bg-secondary/30"} ${dim ? "opacity-60" : ""}`} data-testid={`set-row-${setIndex}`}>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <button className="text-muted-foreground hover:text-foreground" data-testid={`set-type-${setIndex}`}>
@@ -267,6 +267,10 @@ function SetRow({ setIndex, set, suggested, setType, onChangeType, onEdit, onLog
       <button onClick={() => onEdit("rir", set?.rir ?? suggested.rir ?? 2)} className="text-left py-1.5 px-2 rounded bg-background border border-border" data-testid={`set-rir-${setIndex}`}>
         <div className="text-[9px] font-mono uppercase text-muted-foreground">rir</div>
         <div className="font-mono text-sm">{set?.rir ?? (suggested.rir ?? 2)}</div>
+      </button>
+      <button onClick={() => onEdit("sloppy_reps", set?.sloppy_reps ?? 0)} className="text-left py-1.5 px-2 rounded bg-background border border-border" title="Reps not in perfect form" data-testid={`set-sloppy-${setIndex}`}>
+        <div className="text-[9px] font-mono uppercase text-muted-foreground truncate">sloppy</div>
+        <div className={`font-mono text-sm ${(set?.sloppy_reps ?? 0) > 0 ? "text-orange-400" : ""}`}>{set?.sloppy_reps ?? 0}</div>
       </button>
       {isLogged ? (
         <button onClick={onDelete} className="text-muted-foreground hover:text-destructive p-1" data-testid={`set-delete-${setIndex}`}><Trash2 size={14} /></button>

@@ -1,5 +1,5 @@
 import { withUser } from "@/lib/server/http";
-import { t, exec } from "@/lib/server/supabaseAdmin";
+import { t, exec, execSetWrite } from "@/lib/server/supabaseAdmin";
 import { computeOneRepMax } from "@/lib/server/services";
 
 export const dynamic = "force-dynamic";
@@ -20,6 +20,8 @@ export const POST = withUser(async ({ req, user }) => {
     set_index: payload.set_index,
     weight: payload.weight ?? 0.0,
     reps: payload.reps ?? 0,
+    // Reps completed but not in perfect form — feeds the recovery/fatigue model.
+    sloppy_reps: payload.sloppy_reps ?? 0,
     rir: payload.rir ?? 0,
     seconds: payload.seconds ?? null,
     is_unilateral: payload.is_unilateral ?? false,
@@ -29,7 +31,7 @@ export const POST = withUser(async ({ req, user }) => {
     e1rm,
     performed_at: now,
   };
-  await exec(t("workout_sets").insert(doc));
+  await execSetWrite(doc, (row) => t("workout_sets").insert(row));
 
   const exId = payload.exercise_id;
   const prResult = await exec<any[]>(t("personal_records").select("*").eq("user_id", uid).eq("exercise_id", exId).limit(1));

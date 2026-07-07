@@ -31,8 +31,13 @@ export const POST = withUser(async ({ user, params }) => {
   for (const s of sets) {
     const ex = exById[s.exercise_id];
     if (!ex) continue;
+    // Sloppy reps (completed but out of perfect form) add junk fatigue: each one
+    // scales that set's stimulus up, so recovery for the worked subgroups dips
+    // further and the recommendation engine deloads sooner.
+    const sloppy = Math.max(0, Number(s.sloppy_reps) || 0);
+    const fatigueMult = 1 + sloppy * 0.15;
     for (const [sg, wv] of Object.entries(ex.subgroups || {})) {
-      contribs[sg] = (contribs[sg] || 0) + (wv as number);
+      contribs[sg] = (contribs[sg] || 0) + (wv as number) * fatigueMult;
     }
   }
 

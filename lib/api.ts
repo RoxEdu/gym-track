@@ -5,13 +5,35 @@ import { enqueueSet, flushQueue } from "./offlineQueue";
 // The backend now lives in this same Next.js app under /api — no external URL.
 export const API = "/api";
 
-export const api = axios.create({ baseURL: API });
+// Hard timeout so a request can never hang the UI. On flaky mobile networks a
+// pending fetch would otherwise sit for the browser's ~1-2 min network timeout,
+// which is exactly what left the PWA stuck on the loading screen.
+export const api = axios.create({ baseURL: API, timeout: 15000 });
+
+// Remember the last good access token. supabase.auth.getSession() can occasionally
+// stall in standalone PWAs (Web Locks contention during token refresh); if it does,
+// we fall back to this cached token instead of blocking the request indefinitely.
+let lastAccessToken: string | null = null;
+
+function raceTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  return Promise.race([
+    p,
+    new Promise<T>((_, reject) => setTimeout(() => reject(new Error("auth-timeout")), ms)),
+  ]);
+}
 
 api.interceptors.request.use(async (config) => {
-  const { data: { session } } = await supabase.auth.getSession();
-  if (session?.access_token) {
-    config.headers.Authorization = `Bearer ${session.access_token}`;
+  let token = lastAccessToken;
+  try {
+    const { data: { session } } = await raceTimeout(supabase.auth.getSession(), 3000);
+    if (session?.access_token) {
+      token = session.access_token;
+      lastAccessToken = token;
+    }
+  } catch {
+    // getSession stalled — proceed with the last known token rather than hang.
   }
+  if (token) config.headers.Authorization = `Bearer ${token}`;
   return config;
 });
 
