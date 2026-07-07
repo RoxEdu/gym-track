@@ -6,8 +6,9 @@ import { toast } from "sonner";
 import { api } from "@/lib/api";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import AppShell from "@/components/AppShell";
+import NumPad from "@/components/NumPad";
 import { Button } from "@/components/ui/button";
-import { ChevronLeft, Trophy, Zap, Loader2, Check } from "lucide-react";
+import { ChevronLeft, Trophy, Zap, Loader2, Check, X } from "lucide-react";
 import { LineChart, Line, ResponsiveContainer, XAxis, YAxis, Tooltip } from "recharts";
 
 const isToday = (d: string) => {
@@ -15,15 +16,19 @@ const isToday = (d: string) => {
   return new Date(d).toDateString() === new Date().toDateString();
 };
 
+type Entry = { weight: number; reps: number; rir: number; sloppy: number };
+
 function ExerciseDetailInner() {
   const params = useParams();
   const id = params.id as string;
   const router = useRouter();
   const [data, setData] = useState<any>(null);
+  const [openingSession, setOpeningSession] = useState(false);
   const [logging, setLogging] = useState(false);
-  const [recording, setRecording] = useState(false);
-  const [form, setForm] = useState({ weight: "", reps: "", rir: "2", sloppy: "0" });
-  // Cached freestyle session for today so repeated records reuse the same workout.
+  const [showLog, setShowLog] = useState(false);
+  const [entry, setEntry] = useState<Entry>({ weight: 0, reps: 8, rir: 2, sloppy: 0 });
+  const [editing, setEditing] = useState<{ field: keyof Entry; label: string; value: string } | null>(null);
+  // Cached freestyle session for today so repeated logs reuse the same workout.
   const logCtx = useRef<{ workoutId: string; weId: string; nextIndex: number } | null>(null);
 
   const load = () => api.get(`/exercises/${id}`).then((r) => setData(r.data));
@@ -33,16 +38,28 @@ function ExerciseDetailInner() {
   const chartData = [...history].reverse().map((h: any) => ({ date: new Date(h.performed_at).toLocaleDateString(), e1rm: h.e1rm, weight: h.weight, reps: h.reps }));
   const loggedToday = history.filter((h: any) => isToday(h.performed_at)).length;
 
-  // NEW FEATURE: open any exercise and directly record a set — it lands in a
-  // freestyle "Quick Log" session for today, so it flows straight into analytics
-  // (weekly volume, PRs, recovery) without leaving the Library.
-  const recordSet = async () => {
-    const weight = parseFloat(form.weight) || 0;
-    const reps = parseInt(form.reps) || 0;
-    if (reps <= 0) { toast.error("Enter your reps first"); return; }
-    const rir = parseInt(form.rir) || 0;
-    const sloppy = Math.max(0, parseInt(form.sloppy) || 0);
-    setRecording(true);
+  // Open the logger, seeding the fields from the PR / most-recent set so you can
+  // usually just hit "Log set".
+  const openLogger = () => {
+    const last = history[0];
+    setEntry({
+      weight: Number(pr?.weight ?? last?.weight ?? 0),
+      reps: Number(last?.reps ?? 8),
+      rir: Number(last?.rir ?? 2),
+      sloppy: 0,
+    });
+    setShowLog(true);
+  };
+
+  const editField = (field: keyof Entry, label: string) =>
+    setEditing({ field, label, value: String(entry[field] ?? 0) });
+
+  // Log the current entry as a set. It lands in today's freestyle "Quick Log"
+  // session (created on demand) so it flows straight into today's workout and
+  // analytics — weekly volume, PRs, and (on completion) recovery.
+  const logCurrentSet = async () => {
+    if (!entry.reps || entry.reps <= 0) { toast.error("Set your reps first"); return; }
+    setLogging(true);
     try {
       if (!logCtx.current) {
         const r = await api.post("/workouts/quick-log", { exercise_id: id });
@@ -55,58 +72,36 @@ function ExerciseDetailInner() {
         workout_exercise_id: logCtx.current.weId,
         exercise_id: id,
         set_index: logCtx.current.nextIndex,
-        weight, reps, rir, sloppy_reps: sloppy,
+        weight: entry.weight, reps: entry.reps, rir: entry.rir, sloppy_reps: entry.sloppy,
         set_type: "normal", completed: true,
       });
       logCtx.current.nextIndex += 1;
-      toast.success(`Logged ${weight}kg × ${reps}${sloppy ? ` · ${sloppy} sloppy` : ""}`);
-      setForm((f) => ({ ...f, sloppy: "0" }));
+      toast.success(`Logged ${entry.weight}kg × ${entry.reps}${entry.sloppy ? ` · ${entry.sloppy} sloppy` : ""}`);
+      setEntry((e) => ({ ...e, sloppy: 0 }));
       await load();
     } catch {
-      toast.error("Couldn't record that set");
+      toast.error("Couldn't log that set");
     } finally {
-      setRecording(false);
+      setLogging(false);
     }
   };
 
   // Secondary path: jump into the full session UI for this exercise.
   const openSession = async () => {
-    setLogging(true);
+    setOpeningSession(true);
     try {
       const r = await api.post("/workouts/quick-log", { exercise_id: id });
       router.push(`/workout/${r.data.workout.id}`);
     } catch {
-      setLogging(false);
+      setOpeningSession(false);
     }
   };
-
-  const setField = (k: string) => (e: any) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
   return (
     <div className="max-w-2xl mx-auto px-5 py-6" data-testid="exercise-detail">
       <Button variant="ghost" size="sm" onClick={() => router.back()} className="mb-3"><ChevronLeft size={16} /> Back</Button>
       <h1 className="font-display text-3xl font-bold">{exercise.name}</h1>
       <div className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground mt-1">{exercise.category} • {exercise.equipment} • {exercise.movement}</div>
-
-      <div className="mt-4 bg-card border border-border rounded-xl p-4" data-testid="record-set-panel">
-        <div className="flex items-center justify-between mb-3">
-          <div className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Record a set · logs to today</div>
-          {loggedToday > 0 && <div className="text-[10px] font-mono text-primary" data-testid="logged-today-count">{loggedToday} today</div>}
-        </div>
-        <div className="grid grid-cols-4 gap-2">
-          <RecordField label="kg" value={form.weight} onChange={setField("weight")} placeholder={pr ? String(pr.weight) : "0"} testid="record-weight" />
-          <RecordField label="reps" value={form.reps} onChange={setField("reps")} placeholder="8" testid="record-reps" />
-          <RecordField label="rir" value={form.rir} onChange={setField("rir")} testid="record-rir" />
-          <RecordField label="sloppy" value={form.sloppy} onChange={setField("sloppy")} title="Reps completed but not in perfect form" accent testid="record-sloppy" />
-        </div>
-        <Button onClick={recordSet} disabled={recording} className="mt-3 w-full bg-primary text-primary-foreground hover:bg-primary/90 py-5 font-mono uppercase tracking-wider" data-testid="record-set-btn">
-          {recording ? <Loader2 size={16} className="animate-spin mr-2" /> : <Check size={16} className="mr-2" />}
-          Record set
-        </Button>
-        <button onClick={openSession} disabled={logging} className="mt-2 w-full text-[11px] font-mono text-muted-foreground hover:text-primary transition-colors flex items-center justify-center gap-1" data-testid="quick-log-btn">
-          {logging ? <Loader2 size={12} className="animate-spin" /> : <Zap size={12} />} open full session
-        </button>
-      </div>
 
       {exercise.youtube_id && (
         <div className="aspect-video rounded-xl overflow-hidden mt-4 bg-card border border-border">
@@ -137,6 +132,38 @@ function ExerciseDetailInner() {
         ))}
       </div>
 
+      {/* Log it — workout-style set logger. Writes straight to today's session + analytics. */}
+      {!showLog ? (
+        <Button onClick={openLogger} className="mt-4 w-full bg-primary text-primary-foreground hover:bg-primary/90 py-6 font-mono uppercase tracking-wider" data-testid="log-it-btn">
+          <Check size={18} className="mr-2" /> Log it
+        </Button>
+      ) : (
+        <div className="mt-4 bg-card border border-border rounded-xl p-4" data-testid="log-it-panel">
+          <div className="flex items-center justify-between mb-3">
+            <div className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Log a set · adds to today</div>
+            <div className="flex items-center gap-2">
+              {loggedToday > 0 && <span className="text-[10px] font-mono text-primary" data-testid="logged-today-count">{loggedToday} today</span>}
+              <button onClick={() => setShowLog(false)} className="text-muted-foreground hover:text-foreground" data-testid="log-it-close"><X size={16} /></button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-4 gap-2">
+            <LogField label="kg" value={entry.weight} onClick={() => editField("weight", "weight")} testid="log-weight" />
+            <LogField label="reps" value={entry.reps} onClick={() => editField("reps", "reps")} testid="log-reps" />
+            <LogField label="rir" value={entry.rir} onClick={() => editField("rir", "rir")} testid="log-rir" />
+            <LogField label="sloppy" value={entry.sloppy} accent onClick={() => editField("sloppy", "sloppy reps")} testid="log-sloppy" />
+          </div>
+
+          <Button onClick={logCurrentSet} disabled={logging} className="mt-3 w-full bg-primary text-primary-foreground hover:bg-primary/90 py-5 font-mono uppercase tracking-wider" data-testid="log-set-btn">
+            {logging ? <Loader2 size={16} className="animate-spin mr-2" /> : <Check size={16} className="mr-2" />}
+            Log set
+          </Button>
+          <button onClick={openSession} disabled={openingSession} className="mt-2 w-full text-[11px] font-mono text-muted-foreground hover:text-primary transition-colors flex items-center justify-center gap-1" data-testid="quick-log-btn">
+            {openingSession ? <Loader2 size={12} className="animate-spin" /> : <Zap size={12} />} open full session
+          </button>
+        </div>
+      )}
+
       {chartData.length > 1 && (
         <div className="mt-6">
           <h2 className="font-display text-xl font-semibold mb-2">Estimated 1RM trend</h2>
@@ -166,24 +193,29 @@ function ExerciseDetailInner() {
           </div>
         </div>
       )}
+
+      {editing && (
+        <NumPad
+          label={editing.label}
+          value={editing.value}
+          onChange={(v: string) => setEditing({ ...editing, value: v })}
+          onClose={() => setEditing(null)}
+          onConfirm={(val: number) => {
+            setEntry((e) => ({ ...e, [editing.field]: val }));
+            setEditing(null);
+          }}
+        />
+      )}
     </div>
   );
 }
 
-function RecordField({ label, value, onChange, placeholder, title, accent, testid }: any) {
+function LogField({ label, value, accent, onClick, testid }: any) {
   return (
-    <div className="rounded bg-background border border-border px-2 py-1.5" title={title}>
+    <button onClick={onClick} className="text-left py-2 px-2 rounded bg-background border border-border" data-testid={testid}>
       <div className={`text-[9px] font-mono uppercase truncate ${accent ? "text-orange-400" : "text-muted-foreground"}`}>{label}</div>
-      <input
-        type="number"
-        inputMode="decimal"
-        value={value}
-        onChange={onChange}
-        placeholder={placeholder}
-        className="w-full bg-transparent font-mono text-sm outline-none"
-        data-testid={testid}
-      />
-    </div>
+      <div className={`font-mono text-lg ${accent && value > 0 ? "text-orange-400" : ""}`}>{value}</div>
+    </button>
   );
 }
 
