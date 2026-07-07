@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
+import { readCache, writeCache } from "@/lib/clientCache";
 import { useAuth } from "@/lib/auth";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import AppShell from "@/components/AppShell";
@@ -12,11 +13,12 @@ import { Calendar, Flame, TrendingUp, ArrowRight, Sparkles, CalendarRange, Chevr
 
 function TodayInner() {
   const { user } = useAuth();
-  const [workout, setWorkout] = useState<any>(null);
-  const [insights, setInsights] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
-  const [upcomingWorkouts, setUpcomingWorkouts] = useState<any[]>([]);
-  const [freestyle, setFreestyle] = useState<any[]>([]);
+  // Seed from cache so returning to this tab renders instantly; revalidate below.
+  const [workout, setWorkout] = useState<any>(() => readCache("today:workout") ?? null);
+  const [insights, setInsights] = useState<any>(() => readCache("today:insights") ?? null);
+  const [loading, setLoading] = useState(() => readCache("today:insights") === undefined);
+  const [upcomingWorkouts, setUpcomingWorkouts] = useState<any[]>(() => readCache("today:upcoming") ?? []);
+  const [freestyle, setFreestyle] = useState<any[]>(() => readCache("today:freestyle") ?? []);
   const [showPicker, setShowPicker] = useState(false);
   const router = useRouter();
 
@@ -28,10 +30,10 @@ function TodayInner() {
       api.get("/workouts/freestyle").catch(() => ({ data: { workouts: [] } })),
     ])
       .then(([w, i, u, f]) => {
-        setWorkout(w.data.workout);
-        setInsights(i.data);
-        setUpcomingWorkouts(u.data.workouts || []);
-        setFreestyle(f.data.workouts || []);
+        setWorkout(w.data.workout); writeCache("today:workout", w.data.workout ?? null);
+        setInsights(i.data); writeCache("today:insights", i.data);
+        setUpcomingWorkouts(u.data.workouts || []); writeCache("today:upcoming", u.data.workouts || []);
+        setFreestyle(f.data.workouts || []); writeCache("today:freestyle", f.data.workouts || []);
       })
       .finally(() => setLoading(false));
   }, []);

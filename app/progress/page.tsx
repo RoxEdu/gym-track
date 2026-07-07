@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
+import { readCache, writeCache } from "@/lib/clientCache";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import AppShell from "@/components/AppShell";
 import { BarChart, Bar, ResponsiveContainer, XAxis, YAxis, Tooltip, LineChart, Line } from "recharts";
@@ -9,15 +10,16 @@ import { Trophy, Camera, Loader2, X } from "lucide-react";
 import { PageSkeleton } from "@/components/Skeleton";
 
 function ProgressInner() {
-  const [data, setData] = useState<any>(null);
-  const [photos, setPhotos] = useState<any[]>([]);
+  // Seed from cache so this tab renders instantly on revisit; revalidate below.
+  const [data, setData] = useState<any>(() => readCache("progress:overview") ?? null);
+  const [photos, setPhotos] = useState<any[]>(() => readCache("progress:photos") ?? []);
   const [uploading, setUploading] = useState(false);
   const [lightbox, setLightbox] = useState<any>(null);
   const fileInputRef = useRef<any>(null);
 
   useEffect(() => {
-    api.get("/progress/overview").then((r) => setData(r.data));
-    api.get("/progress-photos").then((r) => setPhotos(r.data)).catch(() => {});
+    api.get("/progress/overview").then((r) => { setData(r.data); writeCache("progress:overview", r.data); });
+    api.get("/progress-photos").then((r) => { setPhotos(r.data); writeCache("progress:photos", r.data); }).catch(() => {});
   }, []);
 
   if (!data) return <PageSkeleton />;

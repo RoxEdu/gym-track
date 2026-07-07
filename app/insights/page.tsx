@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
+import { readCache, writeCache } from "@/lib/clientCache";
 import { useAuth } from "@/lib/auth";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import AppShell from "@/components/AppShell";
@@ -11,13 +12,13 @@ import CoachChat from "@/components/CoachChat";
 
 function InsightsInner() {
   const { user } = useAuth();
-  const [data, setData] = useState<any>({ insights: [], weekly_volume: {}, previous_weekly_volume: {}, landmarks: {}, recovery: {}, digest: null, streak_days: 0, weak_subgroups: [], top_movers: [] });
+  const [data, setData] = useState<any>(() => readCache("insights") ?? { insights: [], weekly_volume: {}, previous_weekly_volume: {}, landmarks: {}, recovery: {}, digest: null, streak_days: 0, weak_subgroups: [], top_movers: [] });
   const [generating, setGenerating] = useState(false);
   const [expanded, setExpanded] = useState<any>({});
   const [showDigestData, setShowDigestData] = useState(false);
   const name = (user?.name || "").split(" ")[0] || "there";
 
-  const load = () => api.get("/insights").then((r) => setData(r.data));
+  const load = () => api.get("/insights").then((r) => { setData(r.data); writeCache("insights", r.data); });
   useEffect(() => { load(); }, []);
 
   const generateDigest = async () => {

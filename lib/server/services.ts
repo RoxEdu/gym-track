@@ -1,9 +1,92 @@
 // Business logic ported from backend/services.py.
-import { DEFAULT_LANDMARKS } from "./seeds";
+import { DEFAULT_LANDMARKS, MUSCLE_GROUPS } from "./seeds";
 import { pickGroqModel, chatCompletion } from "./groq";
 
 const uuid = () => crypto.randomUUID();
 const nowIso = () => new Date().toISOString();
+
+// ── Custom exercise classification ─────────────────────────────────────────────
+const CATEGORY_SUBGROUPS: Record<string, string[]> = Object.fromEntries(
+  MUSCLE_GROUPS.map((g) => [g.id, g.subgroups])
+);
+const ALL_SUBGROUPS = new Set(MUSCLE_GROUPS.flatMap((g) => g.subgroups));
+const EX_CATEGORIES = ["chest", "back", "shoulders", "arms", "legs", "core"];
+const EX_EQUIPMENT = ["barbell", "dumbbell", "cable", "machine", "bodyweight"];
+const EX_MOVEMENTS = ["push", "pull", "hinge", "squat", "isolation"];
+
+function guessCategory(name: string): string {
+  const n = name.toLowerCase();
+  const map: [string, string][] = [
+    ["bench", "chest"], ["fly", "chest"], ["pec", "chest"], ["push-up", "chest"], ["pushup", "chest"], ["dip", "chest"], ["chest", "chest"],
+    ["row", "back"], ["pull", "back"], ["lat", "back"], ["deadlift", "back"], ["shrug", "back"], ["chin", "back"], ["back", "back"],
+    ["lateral raise", "shoulders"], ["delt", "shoulders"], ["overhead", "shoulders"], ["ohp", "shoulders"], ["shoulder", "shoulders"],
+    ["curl", "arms"], ["tricep", "arms"], ["bicep", "arms"], ["pushdown", "arms"], ["skull", "arms"], ["extension", "arms"],
+    ["squat", "legs"], ["lunge", "legs"], ["calf", "legs"], ["hamstring", "legs"], ["glute", "legs"], ["hip thrust", "legs"], ["leg", "legs"],
+    ["crunch", "core"], ["plank", "core"], ["oblique", "core"], ["abs", "core"], ["core", "core"],
+  ];
+  for (const [kw, cat] of map) if (n.includes(kw)) return cat;
+  return "arms";
+}
+
+// Classify a free-text exercise name into the app's taxonomy so it contributes
+// correctly to volume/recovery analytics. Uses Groq when available, else a
+// keyword-based fallback so creation always succeeds.
+export async function inferExerciseMetadata(name: string): Promise<{
+  category: string; equipment: string; movement: string; primary_muscles: string[]; subgroups: Record<string, number>;
+}> {
+  const fallbackCat = guessCategory(name);
+  const fbSubsList = (CATEGORY_SUBGROUPS[fallbackCat] || []).slice(0, 2);
+  const fbWeight = fbSubsList.length ? Math.round((1 / fbSubsList.length) * 100) / 100 : 0;
+  const fallback = {
+    category: fallbackCat,
+    equipment: "barbell",
+    movement: "isolation",
+    primary_muscles: fbSubsList.slice(0, 1),
+    subgroups: Object.fromEntries(fbSubsList.map((s) => [s, fbWeight])) as Record<string, number>,
+  };
+
+  if (!process.env.GROQ_API_KEY) return fallback;
+  try {
+    const system = "You are a strength-training data expert. Respond ONLY with valid minified JSON, no markdown.";
+    const prompt =
+      `Classify the exercise "${name}".\n` +
+      `Return JSON: {"category":"..","equipment":"..","movement":"..","primary_muscles":[".."],"subgroups":{"<subgroup>":<0..1>}}\n` +
+      `category one of: ${EX_CATEGORIES.join(", ")}\n` +
+      `equipment one of: ${EX_EQUIPMENT.join(", ")}\n` +
+      `movement one of: ${EX_MOVEMENTS.join(", ")}\n` +
+      `subgroups keys MUST be from this list: ${[...ALL_SUBGROUPS].join(", ")}\n` +
+      `Include 2-4 subgroups; values are each subgroup's share of the stimulus and should sum to ~1.0.`;
+    const model = await pickGroqModel();
+    if (!model) return fallback;
+    const text = await chatCompletion([{ role: "system", content: system }, { role: "user", content: prompt }], { temperature: 0.2, max_tokens: 300, model });
+    if (!text) return fallback;
+    const jsonMatch = text.match(/\{[\s\S]*\}/);
+    if (!jsonMatch) return fallback;
+    const parsed = JSON.parse(jsonMatch[0]);
+
+    const category = EX_CATEGORIES.includes(parsed.category) ? parsed.category : fallbackCat;
+    const equipment = EX_EQUIPMENT.includes(parsed.equipment) ? parsed.equipment : "barbell";
+    const movement = EX_MOVEMENTS.includes(parsed.movement) ? parsed.movement : "isolation";
+
+    const rawSubs = parsed.subgroups && typeof parsed.subgroups === "object" ? parsed.subgroups : {};
+    const cleaned: Record<string, number> = {};
+    let sum = 0;
+    for (const [k, v] of Object.entries(rawSubs)) {
+      const num = Number(v);
+      if (ALL_SUBGROUPS.has(k) && num > 0) { cleaned[k] = num; sum += num; }
+    }
+    const subgroups = sum > 0
+      ? Object.fromEntries(Object.entries(cleaned).map(([k, v]) => [k, Math.round((v / sum) * 100) / 100]))
+      : fallback.subgroups;
+
+    const primaryRaw = Array.isArray(parsed.primary_muscles) ? parsed.primary_muscles.filter((m: string) => ALL_SUBGROUPS.has(m)).slice(0, 3) : [];
+    const primary_muscles = primaryRaw.length ? primaryRaw : Object.keys(subgroups).slice(0, 1);
+
+    return { category, equipment, movement, primary_muscles, subgroups };
+  } catch {
+    return fallback;
+  }
+}
 
 // ── Program generation ────────────────────────────────────────────────────────
 function pickExercise(exercises: any[], category: string, movement: string, subgroup?: string, usedIds?: Set<string>): any {

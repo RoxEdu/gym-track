@@ -132,15 +132,18 @@ function ExerciseDetailInner() {
         ))}
       </div>
 
-      {/* Log it — workout-style set logger. Writes straight to today's session + analytics. */}
+      {/* Log it — opens the full workout session (multiple sets, add exercises, rest timer). */}
+      <Button onClick={openSession} disabled={openingSession} className="mt-4 w-full bg-primary text-primary-foreground hover:bg-primary/90 py-6 font-mono uppercase tracking-wider" data-testid="log-it-btn">
+        {openingSession ? <Loader2 size={18} className="animate-spin mr-2" /> : <Check size={18} className="mr-2" />} Log it
+      </Button>
       {!showLog ? (
-        <Button onClick={openLogger} className="mt-4 w-full bg-primary text-primary-foreground hover:bg-primary/90 py-6 font-mono uppercase tracking-wider" data-testid="log-it-btn">
-          <Check size={18} className="mr-2" /> Log it
-        </Button>
+        <button onClick={openLogger} className="mt-2 w-full text-[11px] font-mono text-muted-foreground hover:text-primary transition-colors flex items-center justify-center gap-1" data-testid="quick-single-log">
+          <Zap size={12} /> or quick-log a single set
+        </button>
       ) : (
-        <div className="mt-4 bg-card border border-border rounded-xl p-4" data-testid="log-it-panel">
+        <div className="mt-3 bg-card border border-border rounded-xl p-4" data-testid="log-it-panel">
           <div className="flex items-center justify-between mb-3">
-            <div className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Log a set · adds to today</div>
+            <div className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Quick-log one set · adds to today</div>
             <div className="flex items-center gap-2">
               {loggedToday > 0 && <span className="text-[10px] font-mono text-primary" data-testid="logged-today-count">{loggedToday} today</span>}
               <button onClick={() => setShowLog(false)} className="text-muted-foreground hover:text-foreground" data-testid="log-it-close"><X size={16} /></button>
@@ -158,9 +161,6 @@ function ExerciseDetailInner() {
             {logging ? <Loader2 size={16} className="animate-spin mr-2" /> : <Check size={16} className="mr-2" />}
             Log set
           </Button>
-          <button onClick={openSession} disabled={openingSession} className="mt-2 w-full text-[11px] font-mono text-muted-foreground hover:text-primary transition-colors flex items-center justify-center gap-1" data-testid="quick-log-btn">
-            {openingSession ? <Loader2 size={12} className="animate-spin" /> : <Zap size={12} />} open full session
-          </button>
         </div>
       )}
 
