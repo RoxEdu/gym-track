@@ -38,3 +38,21 @@ export async function execCount(builder: any): Promise<{ data: any[]; count: num
   if (error) throw new Error(error.message || String(error));
   return { data: data || [], count: count || 0 };
 }
+
+// Write to workout_sets, tolerating a not-yet-migrated `sloppy_reps` column.
+// If the deploy lands before supabase_sloppy_reps.sql is run, we drop the field
+// and retry so core set logging never breaks — sloppy reps just default to 0
+// until the column exists. `makeBuilder` receives the (possibly reduced) row.
+export async function execSetWrite(row: any, makeBuilder: (row: any) => any): Promise<void> {
+  try {
+    await exec(makeBuilder(row));
+  } catch (e: any) {
+    const msg = String(e?.message || e);
+    if ("sloppy_reps" in row && msg.includes("sloppy_reps")) {
+      const { sloppy_reps, ...rest } = row;
+      await exec(makeBuilder(rest));
+    } else {
+      throw e;
+    }
+  }
+}
