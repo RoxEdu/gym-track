@@ -1,4 +1,4 @@
-import { withUser } from "@/lib/server/http";
+import { withUser, invalidateUserCache } from "@/lib/server/http";
 import { t, exec } from "@/lib/server/supabaseAdmin";
 
 export const dynamic = "force-dynamic";
@@ -12,6 +12,7 @@ export const PUT = withUser(async ({ req, user }) => {
   for (const [k, v] of Object.entries(payload)) if (ALLOWED.has(k)) allowed[k] = v;
   if (Object.keys(allowed).length) {
     await exec(t("profiles").update(allowed).eq("id", uid));
+    invalidateUserCache(uid);
   }
   const result = await exec<any[]>(t("profiles").select("*").eq("id", uid).limit(1));
   const updated = result && result.length ? result[0] : user;

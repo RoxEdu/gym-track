@@ -10,7 +10,7 @@ export const DELETE = withUser(async ({ user, params }) => {
   return { ok: true };
 });
 
-const ALLOWED = new Set(["weight", "reps", "rir", "set_type", "completed"]);
+const ALLOWED = new Set(["weight", "reps", "rir", "set_type", "completed", "sloppy_reps"]);
 
 export const PUT = withUser(async ({ req, user, params }) => {
   const uid = user.id;

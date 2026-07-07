@@ -20,6 +20,8 @@ export const POST = withUser(async ({ req, user }) => {
     set_index: payload.set_index,
     weight: payload.weight ?? 0.0,
     reps: payload.reps ?? 0,
+    // Reps completed but not in perfect form — feeds the recovery/fatigue model.
+    sloppy_reps: payload.sloppy_reps ?? 0,
     rir: payload.rir ?? 0,
     seconds: payload.seconds ?? null,
     is_unilateral: payload.is_unilateral ?? false,

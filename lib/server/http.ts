@@ -13,6 +13,22 @@ export function json(data: any, status = 200) {
   return NextResponse.json(data, { status });
 }
 
+// ── Auth cache ────────────────────────────────────────────────────────────────
+// Every API request used to make TWO sequential network round-trips to Supabase
+// (auth.getUser to verify the token, then a profiles read). With Fluid Compute a
+// function instance is reused across requests, so an in-memory cache keyed by the
+// bearer token eliminates those round-trips for the ~30s the token is hot. This is
+// the single biggest load-latency win — a page firing 4 parallel calls no longer
+// pays 8 auth round-trips. Cache is busted immediately on any profile mutation.
+const AUTH_TTL_MS = 30_000;
+const _authCache = new Map<string, { user: any; exp: number }>();
+
+export function invalidateUserCache(userId: string) {
+  for (const [tok, entry] of _authCache) {
+    if (entry.user?.id === userId) _authCache.delete(tok);
+  }
+}
+
 // Verify the Supabase bearer token and load the caller's profile row.
 export async function getCurrentUser(req: Request): Promise<any> {
   const authorization = req.headers.get("authorization");
@@ -20,6 +36,10 @@ export async function getCurrentUser(req: Request): Promise<any> {
     throw new HttpError(401, "Not authenticated");
   }
   const token = authorization.split(" ", 2)[1] || authorization.slice(7);
+
+  const cached = _authCache.get(token);
+  if (cached && cached.exp > Date.now()) return cached.user;
+
   let userId: string;
   try {
     const resp = await sb().auth.getUser(token);
@@ -45,10 +65,12 @@ export async function getCurrentUser(req: Request): Promise<any> {
     }
     const u = ins.data[0];
     u.user_id = u.id;
+    _authCache.set(token, { user: u, exp: Date.now() + AUTH_TTL_MS });
     return u;
   }
   const user = result.data[0];
   user.user_id = user.id;
+  _authCache.set(token, { user, exp: Date.now() + AUTH_TTL_MS });
   return user;
 }
 
