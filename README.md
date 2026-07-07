@@ -17,6 +17,8 @@ Everything from the original app — program generation, mesocycles, adaptive re
 
 - **Quick-log any exercise** — open any exercise in the Library and tap **“Log this exercise”** to jump straight into a freestyle logging session (no program required).
 - **Custom workouts** — build a session from hand-picked exercises with your own sets/rep ranges (`/workout/new`), then start it immediately.
+- **Swap an exercise** — in an active workout, tap the swap (↻) icon on any exercise to see 2–3 equivalent alternatives that hit the same muscles; pick one and it replaces the exercise in place, keeping your sets/reps/rest.
+- **Full body measurements** — log height (once), weight, body fat, and circumferences (neck, shoulders, chest, waist, belly, hips, bicep, forearm, wrist, thigh, calf) from **Settings**. See `supabase_body_measurements.sql` for the extra columns.
 
 ## Environment variables
 
